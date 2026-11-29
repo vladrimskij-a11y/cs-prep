@@ -8533,7 +8533,7 @@ def lp_tour_page(name: str) -> str | None:
 
 PIMG_NEW = 120  # новых фото игроков с Liquipedia за полный сбор
 PIMG_D2_NEW = 150  # заглушек dust2 (100×100) за сбор — тот же CDN HLTV, пауза 2.5 с
-PIMG_HLTV_NEW = 40  # новых фото с HLTV за полный сбор (по правилу HLTV — не чаще раза в 2.5 с)
+PIMG_HLTV_NEW = 60  # новых фото с HLTV за полный сбор (по правилу HLTV — не чаще раза в 2.5 с)
 
 
 def pimg_key(nick: str, name: str | None) -> str:
@@ -8596,7 +8596,7 @@ def build_player_photos() -> None:
         m = miss.get(k) or {}
         fresh_miss = lambda key: m.get(key) and (parse_iso(m.get(key)) or NOW - timedelta(days=30)) > NOW - timedelta(days=7)
         lp_new = lf and lp_photo_fresh(lf) and not (m.get("file") == lf and fresh_miss("t"))
-        if lp_new:  # свежее фото Liquipedia (этого/прошлого года, крупный план) важнее HLTV — владелец 26.11
+        if lp_new and not hp:  # владелец 29.11: сначала портрет HLTV (на сайте крупно — лицо и грудь), свежее Liquipedia — если HLTV нет
             if not (ok and h.get("src") == "lp" and h.get("file") == lf) and len(todo_l) < PIMG_NEW:
                 todo_l.append((k, nick, lf))
             continue
@@ -8655,7 +8655,7 @@ def build_player_photos() -> None:
         else:
             got_d += 1
     for i in range(0, len(todo_l), 50):
-        part = [x for x in todo_l[i:i + 50] if lp_photo_fresh(x[2]) or not (have.get(x[0]) or {}).get("src") == "hltv"]
+        part = [x for x in todo_l[i:i + 50] if not (have.get(x[0]) or {}).get("src") == "hltv"]
         if not part:
             continue
         fl = sorted({x[2] for x in part})

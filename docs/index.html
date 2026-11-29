@@ -1232,6 +1232,7 @@ body { font-family: var(--body); font-size: 15px; letter-spacing: -.006em; font-
 .pgf { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .pgf .pgx { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; background: var(--sunk); overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: var(--muted); }
 .pgf .pgx img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pgf .pgx img.hl { object-position: 50% 0; transform: scale(1.6); transform-origin: 50% 2%; }  /* портрет HLTV по пояс — крупно лицо и грудь (владелец 29.11) */
 .pgf figcaption { font-size: 15px; font-weight: 700; color: var(--fg); text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pgf figcaption small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
 /* 26.11 (владелец): кнопки у игрока (🏆, 🏅, 👥, «Мейджоры») — светлее фона строки и с тонкой рамкой, как «📷 Фото» в шапке */
@@ -1543,7 +1544,7 @@ body { font-family: var(--body); font-size: 15px; letter-spacing: -.006em; font-
       if (!h && !Object.keys(P).some(function (q) { return q.indexOf(k0 + "~") === 0 && q !== k0 + "~" + w; })) h = P[k0];
       var u = h && h.f ? "data/" + h.f : (x.u || "");
       var ini = esc(String(x.n || "?").charAt(0).toUpperCase());
-      return '<figure class="pgf"><span class="pgx">' + ini + (u ? '<img src="' + esc(u) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') + '</span>' +
+      return '<figure class="pgf"><span class="pgx">' + ini + (u ? '<img' + (h && h.src === "hltv" ? ' class="hl"' : '') + ' src="' + esc(u) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') + '</span>' +
         '<figcaption>' + esc(x.n || "?") + (x.c ? '<small>тренер</small>' : '') + '</figcaption></figure>';
     }).join("") + '</div>';
   }
