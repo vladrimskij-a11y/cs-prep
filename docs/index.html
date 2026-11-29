@@ -3367,7 +3367,9 @@ body { font-family: var(--body); font-size: 15px; letter-spacing: -.006em; font-
       .map(function (x) { return x[0]; }).forEach(function (p) {
         var tg = p.tags || [], roles = [], extra = [];
         if (tg.indexOf("Капитан") >= 0) roles.push(["Капитан", "cap"]);
+        // снайпер — плашкой и когда у Liquipedia роль смешанная («Рифл + AWPer», z4kr из Lynn Vision; владелец 29.11)
         if (tg.some(function (x) { return x === "AWP" || /^Снайпер/.test(x); })) roles.push(["AWP", "awp"]);
+        else if (tg.some(function (x) { return /AWP/.test(x); })) roles.push(["AWP + рифл", "awp"]);
         // статус в составе — заметной плашкой, одинаково во вкладке «Игроки» и на странице команды
         tg.forEach(function (x) {
           if (/^Замена/.test(x)) { var fo = x.replace(/^Замена\s*(вместо\s*)?/, ""); roles.push([fo ? "Замена " + fo : "Замена", "st"]); }
