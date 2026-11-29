@@ -197,6 +197,7 @@ NAME_RU = {  # русские имена, которые владелец поп
     "w0nderful": "Игорь Жданов",  # владелец 27.11: привычное в эфире
     "b1ad3": "Андрей Городенский",  # владелец 27.11: привычное в эфире
     "anlelele": "Антон Хюинь",  # 28.11: датчанин вьетнамского происхождения (Huỳnh)
+    "emiliaqaq": "Тан Цзюньцзе",  # 29.11: в карточке матча имени не было (порядок имени у PandaScore другой)
     # 27.11: разбор повторной проверки Gemini — откаты и единый вид (как в оригинале, без монгольских ү/ө)
     "aquars": "Александр Ковалёв",
     "blitz": "Гаридмагнай Бямбасурэн",
@@ -236,6 +237,7 @@ NAME_RU = {  # русские имена, которые владелец поп
     "w0nderful": "Игорь Жданов",  # владелец 27.11: привычное в эфире
     "b1ad3": "Андрей Городенский",  # владелец 27.11: привычное в эфире
     "anlelele": "Антон Хюинь",  # 28.11: датчанин вьетнамского происхождения (Huỳnh)
+    "emiliaqaq": "Тан Цзюньцзе",  # 29.11: в карточке матча имени не было (порядок имени у PandaScore другой)
 }
 ROLE_FIX = {  # ручные роли (важнее Liquipedia): ник → {"igl": True/False}; владелец 26.11: у Chinggis Warriors капитан fury5k (HLTV), не cool4st
     "cool4st": {"igl": False},
@@ -3333,6 +3335,19 @@ def add_pronunciation(people: list[dict]) -> None:
         full = " ".join(x for x in (p.get("first_name"), p.get("last_name")) if x) or p.get("name") or ""
         key = norm(p.get("nick")) + "|" + norm(full)
         p["_pk"] = key
+        if full and not (pron_cache.get(key) or {}).get("name_ru"):
+            # 29.11: PandaScore пишет «Junjie Tang», Liquipedia — «Tang Junjie»: то же имя в другом порядке — берём готовое
+            # (у EmiliaQAQ в карточке матча русского имени не было, на странице команды — было)
+            toks = sorted(norm(w) for w in full.split())
+            twin = next((v for k, v in pron_cache.items() if k != key and k.split("|")[0] == norm(p.get("nick")) and v.get("name_ru")
+                         and sorted(norm(w) for w in re.findall(r"[^\s|]+", k.split("|", 1)[1])) == toks), None) if len(toks) > 1 else None
+            if twin is None and len(toks) > 1:  # ключ без пробелов: «tangjunjie» — сравниваем склейку в обоих порядках
+                cand = {"".join(toks), "".join(reversed([norm(w) for w in full.split()]))}
+                twin = next((v for k, v in pron_cache.items() if k != key and k.split("|")[0] == norm(p.get("nick")) and v.get("name_ru")
+                             and k.split("|", 1)[1] in cand), None)
+            if twin:
+                pron_cache[key] = {**(pron_cache.get(key) or {}), "nick_ru": (pron_cache.get(key) or {}).get("nick_ru") or twin.get("nick_ru"),
+                                   "name_ru": twin["name_ru"], **({"chk": twin["chk"]} if twin.get("chk") else {})}
         if key in pron_cache:
             p.update(pron_cache[key])
             if pron_cache[key].get("name_ru") and not pron_checked(pron_cache[key]) and full:
