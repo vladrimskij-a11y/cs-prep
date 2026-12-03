@@ -2794,14 +2794,25 @@ body { font-family: var(--body); font-size: 15px; letter-spacing: -.006em; font-
   function vetoNow(m) {
     var st = ((m.veto_now || {}).steps || []);
     if (!st.length) return null;
-    var info = {}, order = [], no = 0;
-    function who(tn) {
-      var k = mkey(tn), t = (m.teams || []).find(function (x) { var a = mkey(x.name), b = mkey(x.acronym); return a && (a === k || a.indexOf(k) >= 0 || k.indexOf(a) >= 0) || (b && b === k); });
-      return t ? abbr(t) : (tn || "");
+    var info = {}, order = [], no = 0, T = m.teams || [];
+    function idx(tn) {
+      var k = mkey(tn); if (!k) return -1;
+      return T.findIndex(function (x) { var a = mkey(x.name), b = mkey(x.acronym); return a && (a === k || a.indexOf(k) >= 0 || k.indexOf(a) >= 0) || (b && b === k); });
     }
-    st.forEach(function (x) {
+    // 03.12: команда шага вето — по названию; dust2 пишет другое название (на мейджоре GOSH/BC.Game, PVISION/PARIVISION) —
+    // неузнанное название = вторая команда; шаг без команды — по очерёдности (вето идёт строго A, B, A, B…, десайдер вне очереди)
+    var side = st.map(function (x) { return x.act === "decider" ? null : idx(x.team); });
+    var nm = {}; st.forEach(function (x, i) { if (side[i] === -1 && x.team) nm[mkey(x.team)] = 1; });
+    var known = side.filter(function (v) { return v === 0 || v === 1; });
+    if (Object.keys(nm).length === 1 && known.length && known.every(function (v) { return v === known[0]; }))
+      st.forEach(function (x, i) { if (side[i] === -1 && nm[mkey(x.team)]) side[i] = 1 - known[0]; });
+    var q = [], ref = null;
+    st.forEach(function (x, i) { if (x.act !== "decider") q.push(i); });
+    q.forEach(function (i, j) { if (ref == null && (side[i] === 0 || side[i] === 1)) ref = (side[i] + j) % 2; });
+    if (ref != null) q.forEach(function (i, j) { if (side[i] !== 0 && side[i] !== 1) side[i] = (ref + j) % 2; });
+    st.forEach(function (x, i) {
       var k = mkey(x.map); if (!k) return;
-      info[k] = { act: x.act, who: who(x.team), map: x.map };
+      info[k] = { act: x.act, who: side[i] === 0 || side[i] === 1 ? abbr(T[side[i]]) : (x.team || ""), map: x.map };
       if (x.act !== "ban") { info[k].no = ++no; order.push(k); }
     });
     st.forEach(function (x) { var k = mkey(x.map); if (k && x.act === "ban") order.push(k); });

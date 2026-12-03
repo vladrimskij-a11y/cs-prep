@@ -4969,6 +4969,10 @@ def d2_sync(listing: list | None = None) -> None:
         need = int(d.get("bo") or 3)
         have = len([s0 for s0 in (d.get("veto_now") or {}).get("steps") or [] if s0.get("act") in ("pick", "decider")])
         R0 = d.get("d2_res") or {}
+        # 03.12: вето перечитываем, пока не все 7 шагов или у бана/пика нет команды — раньше останавливались на пиках,
+        # и баны оставались неполными (владелец: «не всегда полные баны от обеих команд»)
+        vs0 = (d.get("veto_now") or {}).get("steps") or []
+        vfull = len(vs0) >= 7 and all(s0.get("team") for s0 in vs0 if s0.get("act") != "decider")
         # 25.11: матч начался — LIVE сразу, а не со следующим сбором статистики (Wildcard–Lynn: уже 1:4, а у нас «09:00»)
         if bt and bt <= NOW < bt + timedelta(hours=8) and d.get("status") in (None, "", "not_started") and len(d.get("teams") or []) == 2 \
                 and (have >= need or R0.get("maps") or NOW - bt > timedelta(minutes=5)):
@@ -4979,11 +4983,12 @@ def d2_sync(listing: list | None = None) -> None:
         live = (bt and NOW - timedelta(hours=8) < bt <= NOW and len(d["teams"]) == 2
                 and not (R0.get("maps") and all(m0.get("score") for m0 in R0["maps"][:need])
                          and all(R0.get("stats", {}).get(m0["map"]) for m0 in R0["maps"] if m0.get("score"))))
-        if bt and ((NOW - timedelta(hours=4) < bt < NOW + timedelta(hours=2) and have < need) or live):
+        if bt and ((NOW - timedelta(hours=4) < bt < NOW + timedelta(hours=2) and not vfull) or live):
             h = d2_get(f"/matches/{x['id']}/{x['slug']}")
             b0 = re.sub(r"\s+", " ", h) if h else ""
             steps = d2_parse_veto(b0) if b0 else []
-            if steps and have < need:
+            nv = lambda z: (sum(1 for s0 in z if s0.get("act") != "decider" and s0.get("team")), len(z))
+            if steps and not vfull and nv(steps) >= nv(vs0) and steps != vs0:
                 d["veto_now"] = {"steps": steps, "t": iso(NOW), "src": "dust2.us"}; ch = True; n_v += 1
             if b0 and live:
                 R = d2_parse_result(b0)
@@ -6849,7 +6854,7 @@ def hltv_player_info(nick: str, force: bool = False, coach: bool = False, who: s
     m["mvp"] = max(d.get("mvp") or 0, pd.get("mvp") or 0, len(m["mvp_events"]))
     m["majors"] = (d.get("majors") or 0) + (pd.get("majors") or 0)
     m["major_wins"] = (d.get("major_wins") or 0) + (pd.get("major_wins") or 0)
-    m["photo"] = d.get("photo") or pd.get("photo")
+    m["photo"] = pd.get("photo") or d.get("photo")  # портрет со страницы игрока — точно его
     return m
 
 
@@ -6863,7 +6868,9 @@ def _hltv_person_info(nick: str, force: bool = False, coach: bool = False, who: 
     key = f"{kp}:{pl['id']}"
     c = hltv_cache.get(key)
     no_ev = c and ((c.get("data") or {}).get("mvp") and not (c.get("data") or {}).get("mvp_events") and not c.get("mvfix") or not c.get("wfix3") or not c.get("ph1")
-                   or kp == "cinfo1" and not c.get("pref"))
+                   or kp == "cinfo1" and not (c.get("pref") and c.get("ph2")))
+    if c and kp == "cinfo1" and not c.get("ph2"):  # 03.12: портрет со страницы тренера мог быть чужим (B1ad3 → Aleksib)
+        (c.get("data") or {}).pop("photo", None)
     if c and not no_ev and (not force or _mvp_new[0] >= MVP_PER_RUN) and (parse_iso(c.get("t")) or NOW) > NOW - timedelta(days=PINFO_TTL_DAYS):
         return c["data"]  # свежее — из кэша; очередь (force) перечитывает тех, чья команда доиграла турнир
     # 24.11: у тренеров (Xizt — 2 MVP) был счётчик без списка: на странице тренера MVP только в подсказке значка — перечитать один раз
@@ -6957,19 +6964,30 @@ def _hltv_person_info(nick: str, force: bool = False, coach: bool = False, who: 
          "major_events": mj, "trophies": tro[:40], "event_wins": wins[:40], "event_seconds": seconds[:40], "win_teams": wteams}
     d["mvp_events"] = [str(x) for x in d["mvp_events"]] if isinstance(d["mvp_events"], list) else []
     # фото игрока (портрет «bodyshot» с img-cdn.hltv.org) — для окна «📷» (владелец 26.11: у PandaScore часто лица не видно)
+    # 03.12: на странице тренера портреты игроков его команды — у B1ad3 было фото Aleksib (и ещё у 8 тренеров).
+    # Берём портрет, только если в alt/title ник этого человека; без ника в подписи — только на странице игрока.
+    me = {leet(norm(nick)), leet(norm(pl.get("slug") or ""))} - {""}
     for tag in re.findall(r"<img[^>]+>", b):
         if "bodyshot" in tag and "placeholder" not in tag and "blankplayer" not in tag:
             ms_ = re.search(r'src="(https://img-cdn\.hltv\.org/[^"]+)"', tag)
-            if ms_:
-                d["photo"] = _html.unescape(ms_.group(1))
-                break
+            if not ms_:
+                continue
+            cap = " ".join(_html.unescape(x) for x in re.findall(r'(?:alt|title)="([^"]*)"', tag))
+            nk = re.findall(r"'([^']+)'", cap)
+            if nk:
+                if not any(leet(norm(x)) in me for x in nk):
+                    continue
+            elif kp == "cinfo1":
+                continue
+            d["photo"] = _html.unescape(ms_.group(1))
+            break
     if kp == "cinfo1":  # 25.11: у тренера-бывшего игрока (TaZ) на странице тренера ссылка на его страницу игрока
         sl = leet(norm(nick))
         for pid, slug in re.findall(r'href="/player/(\d+)/([\w.-]+)"', b):
             if leet(norm(slug)) == sl:
                 d["pref"] = {"id": int(pid), "slug": slug}
                 break
-    hltv_cache[key] = {"t": iso(NOW), "data": d, "fix": 1, "mvfix": 1, "wfix2": 1, "wfix3": 1, "pref": 1, "ph1": 1}  # fix=1 — разобрано с полным списком мейджоров (MAJOR_RX)
+    hltv_cache[key] = {"t": iso(NOW), "data": d, "fix": 1, "mvfix": 1, "wfix2": 1, "wfix3": 1, "pref": 1, "ph1": 1, "ph2": 1}  # fix=1 — разобрано с полным списком мейджоров (MAJOR_RX)
     return d
 
 
@@ -8583,6 +8601,23 @@ def build_player_photos() -> None:
         for p in (d.get("roster") or []) + (d.get("players") or []) + (d.get("coach") or []):
             add(p)
     todo_h, todo_l, todo_d = [], [], []
+    # 03.12: один портрет HLTV у людей с разными никами — у тренера чужое фото (B1ad3 → Aleksib); такую запись сбрасываем,
+    # если сейчас у человека портрет HLTV другой или его нет (остаётся у того, чей он)
+    dropped = 0
+    by_url: dict = {}
+    for k_, h_ in have.items():
+        if h_.get("src") in ("hltv", "d2") and h_.get("url"):
+            by_url.setdefault(h_["url"].split("?")[0], set()).add(k_.split("~")[0])
+    for k, (nick, hp, lf) in want.items():
+        h_ = have.get(k) or {}
+        if h_.get("src") in ("hltv", "d2") and h_.get("url") and h_["url"] != hp \
+                and len(by_url.get(h_["url"].split("?")[0], ())) > 1:
+            if h_.get("f") and (OUT / h_["f"]).exists():
+                (OUT / h_["f"]).unlink()
+            have.pop(k, None)
+            dropped += 1
+            if have.get(norm(nick), {}).get("url") == h_["url"]:
+                have.pop(norm(nick), None)
     for k, (nick, hp, lf) in want.items():
         k0 = norm(nick)
         if k != k0 and k not in have and have.get(k0):
@@ -8614,6 +8649,9 @@ def build_player_photos() -> None:
                 and len(todo_d) < PIMG_D2_NEW:
             todo_d.append((k, nick, dp))
     if not (todo_h or todo_l or todo_d):
+        if dropped:
+            print(f"Фото игроков: сброшено чужих портретов {dropped}")
+            save_json(path, {"updated": iso(NOW), "p": have, "miss": miss})
         return
     (OUT / "pimg").mkdir(exist_ok=True)
 
