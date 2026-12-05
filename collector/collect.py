@@ -4169,6 +4169,30 @@ def hltv_cached(key: str, fn, ttl_h: float | None = None):
 _tbd_rr = [0]  # перечиток (флаг tbd3: 27.11 починили разбор пустых мест) событий ради мест TBD за сбор (не больше 4 — HLTV бережём)
 
 
+def _major_stage_prizes(ex: dict, name: str) -> dict:
+    """05.12, владелец: у мейджора призовые платят и вылетевшим со Stage 2 (и Stage 1, если там есть деньги), а на основной
+    странице HLTV — только Stage 3 и плей-офф. Добавляем места стадий из кэша их страниц (без новых запросов):
+    вылет со Stage 2 «9-11th» → 17–19-е место общего зачёта, со Stage 1 → 25–27-е."""
+    places = list(ex.get("places") or [])
+    total = ex.get("prize") or 0
+    have = {p.get("place") for p in places}
+    for st, off in (("Stage 2", 8), ("Stage 1", 16)):
+        d = (hltv_cache.get(f"event3:{name} {st}") or {}).get("data") or {}
+        for p in d.get("places") or []:
+            nums = [int(x) for x in re.findall(r"\d+", p.get("place") or "")]
+            if not p.get("prize") or not nums or nums[0] <= 8:
+                continue  # прошедшие дальше (1–8 стадии) призовых тут не получают
+            lab = "-".join(str(n + off) for n in nums) + "th"
+            if lab in have:
+                continue
+            places.append({**p, "place": lab, "stage": st})
+            have.add(lab)
+            total += (p.get("prize") or 0) * (p.get("count") or max(1, nums[-1] - nums[0] + 1))
+    if total and total != ex.get("prize"):
+        print(f"Призовые {name}: с местами стадий ${total:,} (было ${ex.get('prize') or 0:,})")
+    return {**ex, "places": places, "prize": total or ex.get("prize")}
+
+
 def tournament_extras(name: str, final: bool = False) -> dict | None:
     c = hltv_cache.get("event3:" + name)
     if final and c and c.get("data"):
@@ -9095,6 +9119,8 @@ def main() -> int:
         if ex:
             if ex.get("places"):  # места 1–4 без команд (HLTV запомнили до финала) — по нашей сетке
                 ex = {**ex, "places": _fill_top_places(ex["places"], tr["name"])}
+            if "major" in tr["name"].lower():
+                ex = _major_stage_prizes(ex, tr["name"])
             tr["hltv"] = ex
             if ex.get("prize"):
                 tr["prize_usd"] = ex["prize"]
