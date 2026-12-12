@@ -4832,10 +4832,16 @@ def d2_fill_series(d: dict) -> bool:
         if not tabl:
             return None
         got = [None, None]
+        left = []
         for tn, rows in tabl.items():
             j = _d2_side(tn, st)
-            if j is not None:
+            if j is not None and got[j] is None:
                 got[j] = rows
+            else:
+                left.append(rows)
+        # 12.12: dust2 пишет «1win», bo3 — «1w Team», у нас — «THE ONE»: одна команда узналась — вторая та, что осталась
+        if len(tabl) == 2 and sum(1 for x in got if x) == 1 and len(left) == 1:
+            got[got.index(None)] = left[0]
         return got if all(got) else None
     for x in R["maps"]:
         if not x.get("score"):
@@ -4853,12 +4859,15 @@ def d2_fill_series(d: dict) -> bool:
         if not g.get("score"):
             g["score"] = sc
             g["winner"] = 0 if sc[0] > sc[1] else 1
-        if not g.get("players"):
-            g["players"] = rows_for(R["stats"].get(x["map"]) or next((v for k2, v in R["stats"].items() if norm(k2) == norm(x["map"])), None))
-            if g["players"]:
-                g["src"] = "dust2"
-    if not S.get("players"):
-        S["players"] = rows_for(R["stats"].get("*"))
+        # 12.12, владелец: свежие таблицы — Rating 3.0 HLTV с dust2, даже если у bo3 уже есть свои (старый рейтинг)
+        rows = rows_for(R["stats"].get(x["map"]) or next((v for k2, v in R["stats"].items() if norm(k2) == norm(x["map"])), None))
+        if rows:
+            g["players"], g["src"] = rows, "dust2"
+    all_rows = rows_for(R["stats"].get("*"))
+    if all_rows:
+        S["players"] = all_rows
+    elif S.get("players") and any(g.get("src") == "dust2" for g in S["maps"]) and S.get("src") != "dust2":
+        S["players"] = None  # сводка bo3 по серии — старый рейтинг; соберём из карт dust2 ниже
     if not S.get("players"):  # во время матча вкладки «All maps» у dust2 ещё нет — сводка по сыгранным картам
         pm = [g["players"] for g in S["maps"] if g.get("players")]
         if pm:
